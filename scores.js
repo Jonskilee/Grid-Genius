@@ -46,7 +46,41 @@ function installClassicScores(playerId, call) {
     current.finish = {run:current.id,cells:detail,elapsed_ms:Math.max(1,Math.round(performance.now()-current.start))};
     finish(current);
   });
-  const panel = document.querySelector('#menuPanel');
+  const page = document.querySelector('#scoresPage');
+  const home = document.querySelector('#homeMenu');
+  const host = document.querySelector('#scoresContent');
+  const entry = document.querySelector('[data-panel="scores"]');
+  function openScores() {
+    if (!page.hidden) return;
+    document.querySelector('#menuPanel').hidden = true;
+    home.hidden = true;
+    page.hidden = false;
+    window.scrollTo(0,0);
+    document.querySelector('#scoresTitle').focus({preventScroll:true});
+    refresh();
+  }
+  function closeScores() {
+    page.hidden = true;
+    host.replaceChildren();
+    home.hidden = false;
+    entry.focus({preventScroll:true});
+    window.scrollTo(0,0);
+  }
+  function navigate() {
+    if (page.hidden) {
+      window.history.pushState({screen:'scores'},'');
+      openScores();
+    }
+  }
+  document.querySelector('#scoresBack').onclick = () => window.history.back();
+  window.addEventListener('popstate', event => {
+    if (event.state?.screen === 'scores' && document.querySelector('main').hidden) openScores();
+    else if (!page.hidden) closeScores();
+  });
+  if (window.history.state?.screen === 'scores') window.history.replaceState(null,'');
+  document.querySelector('#profileDialog').addEventListener('close',() => {
+    if (!page.hidden) refresh();
+  });
   function line(parent, tag, value) {
     const node = document.createElement(tag);
     node.textContent = value;
@@ -59,11 +93,9 @@ function installClassicScores(playerId, call) {
     node.onclick = handler;
     return node;
   }
-  async function openScores() {
-    const root = document.createElement('section');
-    panel.replaceChildren(root);
-    panel.hidden = false;
-    line(root,'strong','Classic high scores');
+  async function refresh() {
+    const root = document.createElement('div');
+    host.replaceChildren(root);
     const owner = playerId();
     if (!owner) {
       line(root,'p','Create or recover a player profile to record times and see the leaderboard.');
@@ -74,13 +106,21 @@ function installClassicScores(playerId, call) {
     try {
       const data = await call(owner,'classic_scores',{});
       content.replaceChildren();
-      line(content,'p','Personal best · ' + (data.best === null ? 'No finish yet' : time(data.best)));
-      line(content,'strong','Top 10 players');
+      const best = line(content,'div','');
+      best.className = 'scoreBest';
+      line(best,'span','Personal best');
+      line(best,'strong',data.best === null ? 'No finish yet' : time(data.best));
+      line(content,'h2','Top 10 players');
       if (!data.leaders.length) line(content,'p','No shared times yet.');
       const list = document.createElement('ol');
+      list.className = 'rankList';
       content.append(list);
       for (const row of data.leaders) {
-        line(list,'li',row.avatar + ' ' + row.nickname + ' · ' + time(row.time_ms));
+        const item = line(list,'li','');
+        line(item,'span',String(row.ord));
+        line(item,'span',row.avatar);
+        line(item,'span',row.nickname);
+        line(item,'strong',time(row.time_ms));
       }
       line(content,'p',data.sharing ? 'Your best is shared with other players.' :
         'Join to share your nickname, avatar and best time with other players.');
@@ -88,7 +128,7 @@ function installClassicScores(playerId, call) {
         share.disabled = true;
         try {
           await call(owner,'share_classic',{enabled:!data.sharing});
-          if (root.isConnected) openScores();
+          if (root.isConnected) refresh();
         } catch {
           share.disabled = false;
           line(content,'p','Could not confirm the change. Check your connection.');
@@ -96,8 +136,8 @@ function installClassicScores(playerId, call) {
       });
     } catch {
       content.textContent = 'Could not load high scores. Check your connection or recover your profile.';
-      button(content,'Try again',openScores);
+      button(content,'Try again',refresh);
     }
   }
-  document.querySelector('[data-panel="scores"]').onclick = openScores;
+  entry.onclick = navigate;
 }

@@ -1,4 +1,4 @@
-name: Android test APK
+name: Android APK
 on:
   workflow_dispatch:
   push:
@@ -48,7 +48,7 @@ jobs:
               (root/'mipmap-anydpi-v26'/name).unlink(missing_ok=True)
           PY
           fi
-          sed -i -E 's/versionCode [0-9]+/versionCode 686/; s/versionName "[^"]+"/versionName "0.6.8.6"/' android/app/build.gradle
+          sed -i -E 's/versionCode [0-9]+/versionCode 687/; s/versionName "[^"]+"/versionName "0.6.8.7"/' android/app/build.gradle
           npx cap sync android
           cat > android/app/src/main/java/uk/co/chaoscubed/gridgenius/MainActivity.java <<'JAVA'
           package uk.co.chaoscubed.gridgenius;
@@ -77,12 +77,61 @@ jobs:
               }
           }
           JAVA
-      - name: Build debug APK
+      - name: Build release APK
+        working-directory: android
         run: |
-          cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleRelease
       - uses: actions/upload-artifact@v4
         with:
-          name: Grid-Genius-v0.6.8.6-Android
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: unsigned-build
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+          retention-days: 1
+  sign:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-build
+      - name: Sign and verify the APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          private=$(mktemp -d)
+          trap 'rm -rf "$private"' EXIT
+          export SIGN_DIR="$private"
+          python - <<'PY'
+          import base64, json, os, pathlib, secrets, subprocess, urllib.request
+          directory = pathlib.Path(os.environ['SIGN_DIR'])
+          password = secrets.token_urlsafe(32)
+          candidate = directory / 'candidate.p12'
+          subprocess.run(['keytool','-genkeypair','-alias','grid-genius','-keyalg','RSA','-keysize','3072',
+                          '-validity','18000','-storetype','PKCS12','-keystore',str(candidate),
+                          '-storepass:env','NEW_PASSWORD','-dname','CN=Grid Genius, O=Chaos Cubed Studios'],
+                         env={**os.environ,'NEW_PASSWORD':password}, check=True)
+          bundle = json.dumps({'password':password,'store':base64.b64encode(candidate.read_bytes()).decode()}).encode()
+          oidc = urllib.request.Request(os.environ['ACTIONS_ID_TOKEN_REQUEST_URL'] + '&audience=grid-genius-android-signing',
+              headers={'Authorization':'Bearer ' + os.environ['ACTIONS_ID_TOKEN_REQUEST_TOKEN']})
+          with urllib.request.urlopen(oidc,timeout=30) as response:
+              token = json.load(response)['value']
+          request = urllib.request.Request('https://jhyrzdotzxdseneonocy.supabase.co/functions/v1/android-build-identity',
+              data=base64.b64encode(bundle), headers={'Authorization':'Bearer ' + token,'Content-Type':'text/plain'})
+          with urllib.request.urlopen(request,timeout=45) as response:
+              saved = json.loads(base64.b64decode(response.read(), validate=True))
+          (directory/'identity.p12').write_bytes(base64.b64decode(saved['store'],validate=True))
+          (directory/'password').write_text(saved['password'])
+          PY
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$signer" sign --ks "$private/identity.p12" --ks-key-alias grid-genius --ks-pass "file:$private/password" --out Grid-Genius-v0.6.8.7.apk app-release-unsigned.apk
+          "$signer" verify --verbose --print-certs Grid-Genius-v0.6.8.7.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Grid-Genius-v0.6.8.7-Android
+          path: Grid-Genius-v0.6.8.7.apk
