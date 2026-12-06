@@ -176,7 +176,7 @@
  
   const duel = document.querySelector('#duelPage');
   const lobbyStatus = duel.querySelector('[role=status]');
-  let room = null, polling = null, lobbyBusy = false;
+  let room = null, polling = null, lobbyBusy = false, launched=false;
   function showRoom(data) {
     room = data.code;
     duel.querySelector('#duelCode').textContent = room;
@@ -184,8 +184,9 @@
     duel.querySelector('#duelGuest').textContent = data.guest ? data.guest.avatar+' '+data.guest.nickname : 'Waiting for opponent…';
     duel.querySelector('#duelEntry').hidden = true;
     duel.querySelector('#duelRoom').hidden = false;
-    lobbyStatus.textContent = data.guest ? 'Both players connected. Racing arrives in the next update.' : 'Share the room code with your opponent.';
+    lobbyStatus.textContent = data.guest ? 'Both players connected. Waiting for host to start.' : 'Share the room code with your opponent.';
   }
+  async function roundRpc(puzzle=null){const task=async()=>{const state=await access();return request('/rest/v1/rpc/duel_round','POST',{room_code:room,puzzle},state.access)};const before=Date.now();const data=await (navigator.locks?navigator.locks.request(key,task):task());const after=Date.now();if(data.starts_at&&!launched){launched=true;clearInterval(polling);window.launchDuel(data.blockers,Number(data.starts_at)-Number(data.server_now)+(before+after)/2);}return data;}
   async function lobbyRpc(action, code) {
     const task = async () => {
       const state = await access();
@@ -201,7 +202,7 @@
     try {
       const data=await lobbyRpc(action,code);
       if(action==='leave'){room=null;clearInterval(polling);duel.querySelector('#duelEntry').hidden=false;duel.querySelector('#duelRoom').hidden=true;lobbyStatus.textContent='Room left.';}
-      else {showRoom(data);if(action!=='status'){clearInterval(polling);polling=setInterval(()=>{if(!document.hidden&&room)lobbyAction('status',room)},3000);}}
+      else {showRoom(data);const round=await roundRpc();duel.querySelector('#duelStart').hidden=!round.host||!data.guest||!!round.starts_at;if(action!=='status'&&!launched){clearInterval(polling);polling=setInterval(()=>{if(!document.hidden&&room)lobbyAction('status',room)},3000);}}
     } catch(e){lobbyStatus.textContent=action==='join'?'Unable to join. Check the code, profile and connection.':action==='status'?'Room unavailable or connection interrupted.':'Unable to connect. Check your profile and internet.';}
     finally {lobbyBusy=false;duel.querySelectorAll('button').forEach(b=>b.disabled=false);}
   }
@@ -210,8 +211,10 @@
     document.querySelector('#homeMenu').hidden=true;duel.hidden=false;
     if(room)lobbyAction('status',room);
   };
-  duel.querySelector('#duelCreate').onclick=()=>lobbyAction('create');
-  duel.querySelector('#duelJoin').onclick=()=>{const c=duel.querySelector('#duelInput').value.trim().toUpperCase();if(!/^[A-F0-9]{12}$/.test(c)){lobbyStatus.textContent='Enter the 12-character room code.';return;}lobbyAction('join',c)};
+  duel.querySelector('#duelCreate').onclick=()=>{launched=false;lobbyAction('create')};
+  duel.querySelector('#duelStart').onclick=async()=>{if(lobbyBusy)return;lobbyBusy=true;try{await roundRpc(window.prepareDuelPuzzle());}catch(e){lobbyStatus.textContent='Could not start. Try again.';}finally{lobbyBusy=false;}};
+  window.addEventListener('duel-exit',()=>{const old=room;room=null;launched=false;clearInterval(polling);if(old)lobbyRpc('leave',old).catch(()=>{});duel.querySelector('#duelEntry').hidden=false;duel.querySelector('#duelRoom').hidden=true;});
+  duel.querySelector('#duelJoin').onclick=()=>{const c=duel.querySelector('#duelInput').value.trim().toUpperCase();if(!/^[A-F0-9]{12}$/.test(c)){lobbyStatus.textContent='Enter the 12-character room code.';return;}launched=false;lobbyAction('join',c)};
   duel.querySelector('#duelLeave').onclick=()=>lobbyAction('leave',room);
   duel.querySelector('#duelBack').onclick=async()=>{if(room)await lobbyAction('leave',room);clearInterval(polling);room=null;duel.querySelector('#duelEntry').hidden=false;duel.querySelector('#duelRoom').hidden=true;duel.hidden=true;document.querySelector('#homeMenu').hidden=false;};
   try { label(); } catch { /* Storage restrictions must never prevent Classic Mode. */ }
