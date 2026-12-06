@@ -5,6 +5,7 @@ on:
     paths:
       - index.html
       - profile.js
+      - scores.js
       - sw.js
       - grid-genius-icon.png
       - .github/workflows/android.yml
@@ -25,7 +26,7 @@ jobs:
       - name: Prepare Capacitor
         run: |
           mkdir -p www
-          cp index.html profile.js icon.svg manifest.webmanifest sw.js www/
+          cp index.html profile.js scores.js icon.svg manifest.webmanifest sw.js www/
           npm init -y
           npm install @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
           npx cap init "Grid Genius" "uk.co.chaoscubed.gridgenius" --web-dir www
@@ -47,7 +48,7 @@ jobs:
               (root/'mipmap-anydpi-v26'/name).unlink(missing_ok=True)
           PY
           fi
-          sed -i -E 's/versionCode [0-9]+/versionCode 685/; s/versionName "[^"]+"/versionName "0.6.8.5"/' android/app/build.gradle
+          sed -i -E 's/versionCode [0-9]+/versionCode 686/; s/versionName "[^"]+"/versionName "0.6.8.6"/' android/app/build.gradle
           npx cap sync android
           cat > android/app/src/main/java/uk/co/chaoscubed/gridgenius/MainActivity.java <<'JAVA'
           package uk.co.chaoscubed.gridgenius;
@@ -83,5 +84,5 @@ jobs:
           ./gradlew assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: Grid-Genius-v0.6.8.5-Android
+          name: Grid-Genius-v0.6.8.6-Android
           path: android/app/build/outputs/apk/debug/app-debug.apk

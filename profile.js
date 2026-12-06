@@ -78,6 +78,7 @@
     const profile = saved()?.profile;
     fields.replaceChildren();
     action.hidden = next === 'welcome';
+    dialog.querySelector('#profileScores').hidden = next !== 'edit' || !profile;
     const edit = next === 'edit' || next === 'create';
     if (edit) {
       fields.innerHTML = '<label>Nickname<input name="nickname" maxlength="24" required autocomplete="off"></label><label>Avatar<select name="avatar"></select></label>';
@@ -118,6 +119,10 @@
     });
   };
   dialog.querySelector('#profileClose').onclick = () => dialog.close();
+  dialog.querySelector('#profileScores').onclick = () => {
+    dialog.close();
+    document.querySelector('[data-panel="scores"]').click();
+  };
   dialog.oncancel = event => { if (busy) event.preventDefault(); };
   dialog.onclose = () => { fields.replaceChildren(); draftCode = null; };
   dialog.querySelector('#profileCreate').onclick = () => show('create');
@@ -160,5 +165,13 @@
       show('edit','Profile saved.');
     });
   };
+  installClassicScores(() => saved()?.profile ? saved().id : null, (owner, name, body) => {
+    async function rpc() {
+      const state = await access();
+      if (state.id !== owner) throw Error('Profile changed.');
+      return request('/rest/v1/rpc/' + name,'POST',body,state.access);
+    }
+    return navigator.locks ? navigator.locks.request(key,rpc) : rpc();
+  });
   try { label(); } catch { /* Storage restrictions must never prevent Classic Mode. */ }
 })();
