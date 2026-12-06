@@ -1,0 +1,164 @@
+(() => {
+  'use strict';
+  const base = 'https://jhyrzdotzxdseneonocy.supabase.co';
+  const apiKey = 'sb_publishable_Evg2ecYXAq-wacqRWNckVQ_XT6UPueJ';
+  // The Edge gateway verifies the project's public anonymous JWT before registration.
+  const gatewayKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpoeXJ6ZG90enhkc2VuZW9ub2N5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY1NTc4NDQsImV4cCI6MjExMjEzMzg0NH0._YqugulaKeUmX2_wXju9rFyHr6bDswhU4BxFT6ysJYQ';
+  const key = 'grid-genius.player.v1';
+  const avatars = ['🦊','🐱','👾','🤖','🦉','🐼','🐲','🦄'];
+  const dialog = document.querySelector('#profileDialog');
+  const form = dialog.querySelector('form');
+  const fields = dialog.querySelector('#profileFields');
+  const status = dialog.querySelector('[role=status]');
+  const action = dialog.querySelector('#profileSubmit');
+  const launcher = document.querySelector('#profileButton');
+  let mode, draftCode, busy = false;
+
+  function saved() {
+    return JSON.parse(localStorage.getItem(key) || 'null');
+  }
+  function persist(state) {
+    localStorage.setItem(key, JSON.stringify(state));
+    label();
+  }
+  function label() {
+    const profile = saved()?.profile;
+    launcher.querySelector('small').textContent = profile ? profile.avatar + ' ' + profile.nickname : 'Create or recover';
+  }
+  const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2,'0')).join('');
+  async function credentials(value) {
+    const code = value.replace(/[\s-]/g,'').toLowerCase();
+    if (!/^[a-f0-9]{40}$/.test(code)) throw Error('Enter all 40 characters of your recovery code.');
+    const derive = async purpose => hex(new Uint8Array(await crypto.subtle.digest('SHA-256',
+      new TextEncoder().encode('grid-genius/v1/' + purpose + '/' + code))));
+    return {account:(await derive('account')).slice(0,40), password:await derive('password')};
+  }
+  async function request(path, method, body, token, extra = {}) {
+    const headers = {apikey:apiKey, 'Content-Type':'application/json', ...extra};
+    if (token) headers.Authorization = 'Bearer ' + token;
+    let response;
+    try {
+      response = await fetch(base + path, {method, headers, cache:'no-store',
+        body:body === undefined ? undefined : JSON.stringify(body), signal:AbortSignal.timeout(20000)});
+    } catch { throw Error('Check your internet connection and try again.'); }
+    if (!response.ok) {
+      const error = Error(response.status === 429 ? 'Too many attempts. Try again later.' :
+        'Could not connect to your profile. Please try again.');
+      error.status = response.status;
+      throw error;
+    }
+    const content = await response.text();
+    return content ? JSON.parse(content) : null;
+  }
+  function session(data, profile = null) {
+    return {id:data.user.id, access:data.access_token, refresh:data.refresh_token,
+      expires:Date.now() + data.expires_in * 1000, profile};
+  }
+  async function access() {
+    let state = saved();
+    if (!state) throw Error('Recover your profile to continue.');
+    if (state.expires > Date.now() + 60000) return state;
+    try {
+      const data = await request('/auth/v1/token?grant_type=refresh_token','POST',{refresh_token:state.refresh});
+      state = session(data,state.profile);
+      persist(state);
+      return state;
+    } catch (error) {
+      if ([400,401,403].includes(error.status)) throw Error('Your session expired. Use your recovery code to sign in again.');
+      throw error;
+    }
+  }
+  const profilePath = '/rest/v1/player_profiles';
+  async function readProfile(state) {
+    const rows = await request(profilePath + '?select=nickname,avatar&id=eq.' + encodeURIComponent(state.id),'GET',undefined,state.access);
+    return rows[0] || null;
+  }
+  function show(next, message = '') {
+    mode = next;
+    const profile = saved()?.profile;
+    fields.replaceChildren();
+    action.hidden = next === 'welcome';
+    const edit = next === 'edit' || next === 'create';
+    if (edit) {
+      fields.innerHTML = '<label>Nickname<input name="nickname" maxlength="24" required autocomplete="off"></label><label>Avatar<select name="avatar"></select></label>';
+      form.elements.nickname.value = profile?.nickname || '';
+      const names = ['Fox','Cat','Alien','Robot','Owl','Panda','Dragon','Unicorn'];
+      avatars.forEach((avatar,i) => form.elements.avatar.add(new Option(avatar + ' ' + names[i],avatar)));
+      form.elements.avatar.value = profile?.avatar || avatars[0];
+    }
+    if (next === 'create') {
+      draftCode = hex(crypto.getRandomValues(new Uint8Array(20))).match(/.{5}/g).join('-');
+      fields.insertAdjacentHTML('beforeend','<p>Keep this private code somewhere safe. It restores your player on another device.</p><code></code><label><input type="checkbox" required> I’ve saved my recovery code</label>');
+      fields.querySelector('code').textContent = draftCode;
+    } else { draftCode = null; }
+    if (next === 'recover') fields.innerHTML = '<label>Recovery code<input name="code" required maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false"></label>';
+    action.textContent = {create:'Create profile',recover:'Recover profile',edit:'Save profile'}[next] || '';
+    dialog.querySelector('#profileCreate').hidden = next !== 'welcome';
+    dialog.querySelector('#profileRecover').hidden = next === 'recover' || next === 'create';
+    status.textContent = message;
+  }
+  async function run(task) {
+    if (busy) return;
+    busy = true;
+    dialog.querySelector('fieldset').disabled = true;
+    try {
+      if (navigator.locks) await navigator.locks.request(key,task);
+      else await task();
+    } catch (error) { status.textContent = error.message; }
+    finally { busy = false; dialog.querySelector('fieldset').disabled = false; }
+  }
+  launcher.onclick = () => {
+    show(saved() ? 'edit' : 'welcome');
+    dialog.showModal();
+    if (saved()) run(async () => {
+      const state = await access();
+      state.profile = await readProfile(state);
+      persist(state);
+      show('edit');
+    });
+  };
+  dialog.querySelector('#profileClose').onclick = () => dialog.close();
+  dialog.oncancel = event => { if (busy) event.preventDefault(); };
+  dialog.onclose = () => { fields.replaceChildren(); draftCode = null; };
+  dialog.querySelector('#profileCreate').onclick = () => show('create');
+  dialog.querySelector('#profileRecover').onclick = () => show('recover');
+  form.onsubmit = event => {
+    event.preventDefault();
+    const nickname = form.elements.nickname?.value.trim();
+    const avatar = form.elements.avatar?.value;
+    if (mode !== 'recover' && !nickname) { status.textContent = 'Enter a nickname.'; return; }
+    run(async () => {
+      status.textContent = 'Connecting…';
+      let state;
+      if (mode === 'edit') state = await access();
+      else {
+        const creds = await credentials(mode === 'create' ? draftCode : form.elements.code.value);
+        if (mode === 'create') await request('/functions/v1/register-player','POST',creds,gatewayKey);
+        let data;
+        try {
+          data = await request('/auth/v1/token?grant_type=password','POST',{email:creds.account + '@players.invalid',password:creds.password});
+        } catch (error) {
+          if (error.status === 400) throw Error('Sign-in failed. Check your recovery code and try again.');
+          throw error;
+        }
+        state = session(data);
+        state.profile = await readProfile(state);
+        persist(state);
+        if (mode === 'recover') {
+          show('edit',state.profile ? 'Profile recovered.' : 'Player recovered. Choose your nickname and avatar.');
+          return;
+        }
+      }
+      // Read the row again so a retry after a lost write response is safe.
+      const existing = await readProfile(state);
+      const path = existing ? profilePath + '?id=eq.' + encodeURIComponent(state.id) : profilePath;
+      const row = existing ? {nickname,avatar} : {id:state.id,nickname,avatar};
+      const rows = await request(path,existing ? 'PATCH' : 'POST',row,state.access,{Prefer:'return=representation'});
+      if (rows?.length !== 1) throw Error('Profile was not saved. Try again.');
+      state.profile = {nickname:rows[0].nickname,avatar:rows[0].avatar};
+      persist(state);
+      show('edit','Profile saved.');
+    });
+  };
+  try { label(); } catch { /* Storage restrictions must never prevent Classic Mode. */ }
+})();
