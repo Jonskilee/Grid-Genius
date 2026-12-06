@@ -20,13 +20,10 @@ Deno.serve(async request => {
       return new Response(null,{status:403});
   } catch { return new Response(null,{status:401}); }
   try {
-    const candidate = await request.text();
-    if (candidate.length > 18000 || (candidate && !/^[A-Za-z0-9+/=]+$/.test(candidate)))
-      return new Response(null,{status:400});
     const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const response = await fetch(Deno.env.get("SUPABASE_URL") + "/rest/v1/rpc/android_signing_bundle",{
       method:"POST",headers:{apikey:key,Authorization:"Bearer " + key,"Content-Type":"application/json"},
-      body:JSON.stringify({candidate:candidate || null})
+      body:JSON.stringify({candidate:null})
     });
     if (!response.ok) return new Response(null,{status:503});
     return new Response(await response.json(),options);
