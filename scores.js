@@ -43,7 +43,7 @@ function installClassicScores(playerId, call) {
   retry.onclick = () => { if (current?.finish) finish(current); };
   window.addEventListener('classic-finish', ({detail}) => {
     if (!current || current.finish) return;
-    current.finish = {run:current.id,cells:detail,elapsed_ms:Math.max(1,Math.round(performance.now()-current.start))};
+    current.finish = {run:current.id,cells:Array.isArray(detail)?detail:detail.cells,elapsed_ms:Math.max(1,Math.round(performance.now()-current.start)+(detail.penaltyMs||0))};
     finish(current);
   });
   const page = document.querySelector('#scoresPage');
