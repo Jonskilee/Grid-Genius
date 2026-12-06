@@ -176,7 +176,7 @@
  
   const duel = document.querySelector('#duelPage');
   const lobbyStatus = duel.querySelector('[role=status]');
-  let room = null, polling = null, lobbyBusy = false, launched=false;
+  let room = null, polling = null, lobbyBusy = false, launched=false, roundId=null, resultShown=false, resultBusy=false, pendingCells=null, ready=false;
   function showRoom(data) {
     room = data.code;
     duel.querySelector('#duelCode').textContent = room;
@@ -186,7 +186,11 @@
     duel.querySelector('#duelRoom').hidden = false;
     lobbyStatus.textContent = data.guest ? 'Both players connected. Waiting for host to start.' : 'Share the room code with your opponent.';
   }
-  async function roundRpc(puzzle=null){const task=async()=>{const state=await access();return request('/rest/v1/rpc/duel_round','POST',{room_code:room,puzzle},state.access)};const before=Date.now();const data=await (navigator.locks?navigator.locks.request(key,task):task());const after=Date.now();if(data.starts_at&&!launched){launched=true;clearInterval(polling);window.launchDuel(data.blockers,Number(data.starts_at)-Number(data.server_now)+(before+after)/2);}return data;}
+  async function resultPoll(){if(resultBusy||!room||!launched)return;resultBusy=true;const code=room;try{const task=async()=>{const state=await access();return request('/rest/v1/rpc/duel_result','POST',{room_code:code,round_start:roundId,cells:pendingCells,ready,puzzle:null},state.access)};const before=Date.now();let d=await (navigator.locks?navigator.locks.request(key,task):task());if(room!==code||!launched)return;pendingCells=null;if(d.starts_at!==roundId){beginMatch(d,before,Date.now());return}if(d.winner!==null&&!resultShown){resultShown=true;window.finishDuel(d)}if(d.both_ready&&d.host){const puzzle=window.prepareDuelPuzzle();const task=async()=>{const state=await access();return request('/rest/v1/rpc/duel_result','POST',{room_code:code,round_start:roundId,puzzle},state.access)};const b=Date.now();d=await (navigator.locks?navigator.locks.request(key,task):task());if(room===code&&launched&&d.starts_at!==roundId)beginMatch(d,b,Date.now())}}catch(e){if(pendingCells)document.querySelector('#status').textContent='Confirming result…';}finally{resultBusy=false}}
+function beginMatch(d,before,after){roundId=Math.floor(Number(d.starts_at));resultShown=false;pendingCells=null;ready=false;launched=true;clearInterval(polling);window.launchDuel(d.blockers,Number(d.starts_at)-Number(d.server_now)+(before+after)/2);polling=setInterval(resultPoll,500);}
+window.addEventListener('duel-finish',e=>{pendingCells=e.detail;resultPoll()});
+document.querySelector('#duelRematch').onclick=()=>{ready=true;document.querySelector('#duelRematch').disabled=true;document.querySelector('#duelRematch').textContent='Waiting for opponent…';resultPoll()};
+async function roundRpc(puzzle=null){const task=async()=>{const state=await access();return request('/rest/v1/rpc/duel_round','POST',{room_code:room,puzzle},state.access)};const before=Date.now();const data=await (navigator.locks?navigator.locks.request(key,task):task());const after=Date.now();if(data.starts_at&&!launched){beginMatch(data,before,after);}return data;}
   async function lobbyRpc(action, code) {
     const task = async () => {
       const state = await access();
@@ -213,7 +217,7 @@
   };
   duel.querySelector('#duelCreate').onclick=()=>{launched=false;lobbyAction('create')};
   duel.querySelector('#duelStart').onclick=async()=>{if(lobbyBusy)return;lobbyBusy=true;try{await roundRpc(window.prepareDuelPuzzle());}catch(e){lobbyStatus.textContent='Could not start. Try again.';}finally{lobbyBusy=false;}};
-  window.addEventListener('duel-exit',()=>{const old=room;room=null;launched=false;clearInterval(polling);if(old)lobbyRpc('leave',old).catch(()=>{});duel.querySelector('#duelEntry').hidden=false;duel.querySelector('#duelRoom').hidden=true;});
+  window.addEventListener('duel-exit',()=>{const old=room;room=null;launched=false;roundId=null;pendingCells=null;ready=false;clearInterval(polling);if(old)lobbyRpc('leave',old).catch(()=>{});duel.querySelector('#duelEntry').hidden=false;duel.querySelector('#duelRoom').hidden=true;});
   duel.querySelector('#duelJoin').onclick=()=>{const c=duel.querySelector('#duelInput').value.trim().toUpperCase();if(!/^[A-F0-9]{12}$/.test(c)){lobbyStatus.textContent='Enter the 12-character room code.';return;}launched=false;lobbyAction('join',c)};
   duel.querySelector('#duelLeave').onclick=()=>lobbyAction('leave',room);
   duel.querySelector('#duelBack').onclick=async()=>{if(room)await lobbyAction('leave',room);clearInterval(polling);room=null;duel.querySelector('#duelEntry').hidden=false;duel.querySelector('#duelRoom').hidden=true;duel.hidden=true;document.querySelector('#homeMenu').hidden=false;};
