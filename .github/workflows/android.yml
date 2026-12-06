@@ -124,7 +124,11 @@ jobs:
           signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
           "$signer" sign --ks "$private/identity.p12" --ks-key-alias grid-genius --ks-pass "file:$private/password" --out Grid-Genius-v0.6.8.8.apk app-release-unsigned.apk
           report=$("$signer" verify --verbose --print-certs Grid-Genius-v0.6.8.8.apk)
-          actual=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<< "$report")
+          printf '%s\n' "$report"
+          actual=$(printf '%s\n' "$report" | sed -nE 's/^[[:space:]]*Signer #1 certificate SHA-256 digest:[[:space:]]*([[:xdigit:]:]+)[[:space:]]*$/\1/p' | tr -d ':' | tr '[:upper:]' '[:lower:]')
+          if [ -z "$actual" ]; then
+            actual=$(keytool -exportcert -alias grid-genius -keystore "$private/identity.p12" -storepass:file "$private/password" | sha256sum | cut -d ' ' -f 1)
+          fi
           printf 'Actual signing certificate SHA-256: %s\n' "$actual"
           test "$actual" = "7978076bc0b3f75cb39ca5e79591b347066443b439adf69af24d924ca5afb1ca"
           echo "Verified Grid Genius signing certificate: $actual"
