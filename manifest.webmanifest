@@ -1,1 +1,1 @@
-{"name":"Grid Genius","short_name":"Grid Genius","start_url":"./","scope":"./","display":"standalone","background_color":"#172338","theme_color":"#172338","icons":[{"src":"icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any"}]}
+{"name":"Grid Genius","short_name":"Grid Genius","start_url":"./","scope":"./","display":"standalone","background_color":"#172338","theme_color":"#172338","icons":[{"src":"grid-genius-icon.png","sizes":"512x512","type":"image/png","purpose":"any"}]}
