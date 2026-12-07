@@ -165,14 +165,16 @@
       show('edit','Profile saved.');
     });
   };
-  installClassicScores(() => saved()?.profile ? saved().id : null, (owner, name, body) => {
+  const playerId = () => saved()?.profile ? saved().id : null;
+  function playerRpc(owner, name, body) {
     async function rpc() {
       const state = await access();
       if (state.id !== owner) throw Error('Profile changed.');
       return request('/rest/v1/rpc/' + name,'POST',body,state.access);
     }
     return navigator.locks ? navigator.locks.request(key,rpc) : rpc();
-  });
+  }
+  installClassicScores(playerId, playerRpc);
  
   const duel = document.querySelector('#duelPage');
   const lobbyStatus = duel.querySelector('[role=status]');
@@ -221,5 +223,33 @@ async function roundRpc(puzzle=null){const task=async()=>{const state=await acce
   duel.querySelector('#duelJoin').onclick=()=>{const c=duel.querySelector('#duelInput').value.trim().toUpperCase();if(!/^[A-F0-9]{12}$/.test(c)){lobbyStatus.textContent='Enter the 12-character room code.';return;}launched=false;lobbyAction('join',c)};
   duel.querySelector('#duelLeave').onclick=()=>lobbyAction('leave',room);
   duel.querySelector('#duelBack').onclick=async()=>{if(room)await lobbyAction('leave',room);clearInterval(polling);room=null;duel.querySelector('#duelEntry').hidden=false;duel.querySelector('#duelRoom').hidden=true;duel.hidden=true;document.querySelector('#homeMenu').hidden=false;};
+  const homeMenu = document.querySelector('#homeMenu');
+  const friendsPage = document.querySelector('#friendsPage');
+  const available = () => !document.hidden && !document.querySelector('dialog[open]') &&
+    document.querySelector('#studioSplash').hidden && (!homeMenu.hidden || !friendsPage.hidden) &&
+    document.querySelector('main').hidden && duel.hidden && !room && !launched && !lobbyBusy;
+  async function enterFriendLobby(code, owner) {
+    if (!available() || playerId() !== owner) return false;
+    const data = await lobbyRpc('status',code);
+    if (!available() || playerId() !== owner) return false;
+    friendsPage.hidden = true;
+    homeMenu.hidden = true;
+    duel.hidden = false;
+    launched = false;
+    showRoom(data);
+    duel.querySelector('#duelStart').hidden = true;
+    clearInterval(polling);
+    polling = setInterval(() => { if (!document.hidden && room) lobbyAction('status',room); },3000);
+    await lobbyAction('status',code);
+    return true;
+  }
+  // Social polling must not hold the session lock during a network round trip.
+  async function socialRpc(owner,name,body) {
+    const state = await (navigator.locks ? navigator.locks.request(key,access) : access());
+    if (state.id !== owner) throw Error('Profile changed.');
+    return request('/rest/v1/rpc/'+name,'POST',body,state.access);
+  }
+  installFriends(playerId,socialRpc,available,enterFriendLobby,
+    () => !!(room || launched || !duel.hidden || !document.querySelector('main').hidden));
   try { label(); } catch { /* Storage restrictions must never prevent Classic Mode. */ }
 })();
