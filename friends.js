@@ -112,7 +112,7 @@ function installFriends(playerId, rpc, available, enterLobby, playing) {
       }
     } finally {
       refreshing = false;
-      schedule(immediate ? 0 : document.hidden || playing() ? 25000 : 8000);
+      schedule(immediate ? 0 : document.hidden || playing() ? 25000 : window.gridLiveConnected ? 25000 : 8000);
     }
   }
   entry.onclick = () => {
@@ -141,5 +141,6 @@ function installFriends(playerId, rpc, available, enterLobby, playing) {
   window.addEventListener('duel-exit',wake);
   byId('homeBack').addEventListener('click',wake);
   byId('duelBack').addEventListener('click',wake);
+  window.addEventListener('grid-live-friends',wake);
   schedule(1000);
 }

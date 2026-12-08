@@ -93,7 +93,46 @@ function installClassicScores(playerId, call) {
     node.onclick = handler;
     return node;
   }
-  let mode='classic';for(const m of ['classic','duel'])document.querySelector('#'+m+'Tab').onclick=()=>{mode=m;for(const k of ['classic','duel'])document.querySelector('#'+k+'Tab').setAttribute('aria-pressed',String(k===m));refresh()};async function refresh() {
+  let mode='classic';
+  const modes=['classic','duel','series','party'];
+  for(const m of modes) document.querySelector('#'+m+'Tab').onclick=()=>{
+    mode=m;
+    for(const k of modes) document.querySelector('#'+k+'Tab').setAttribute('aria-pressed',String(k===m));
+    refresh();
+  };
+  async function competitive(content, root, owner, category) {
+    const duel=category==='duel', party=category==='party';
+    const name=duel?'Duel':party?'Party':'Series';
+    const data=await call(owner,duel?'duel_scores':'mp_stats',duel?{}:{category});
+    if(!root.isConnected)return;
+    content.replaceChildren();
+    const record=data.personal||{played:0,wins:0};
+    const best=line(content,'div','');best.className='scoreBest';
+    line(best,'span','Your '+name+' record');
+    line(best,'strong',record.wins+' wins · '+(record.played-record.wins)+' losses');
+    const rate=record.played?Math.round(100*record.wins/record.played):0;
+    line(content,'p',record.played+' played · '+rate+'% wins');
+    if(party)line(content,'p','Best finish · '+(record.best_pos?'#'+record.best_pos:'—'));
+    if(duel||party){
+      const ms=duel?record.best:record.fastest;
+      line(content,'p','Fastest victory · '+(ms==null?'—':time(ms)));
+    }
+    line(content,'h2','Top 10 '+name+' players');
+    if(!data.leaders.length)line(content,'p','No shared '+name+' results yet.');
+    const list=line(content,'ol','');list.className='rankList';
+    data.leaders.forEach((r,i)=>{
+      const item=line(list,'li','');line(item,'span',String(i+1));line(item,'span',r.avatar);
+      line(item,'span',r.nickname);line(item,'strong',r.wins+'W / '+r.played+' · '+Math.round(100*r.wins/r.played)+'%');
+    });
+    const toggle=button(content,data.sharing?'Leave leaderboard':'Join leaderboard',async()=>{
+      toggle.disabled=true;
+      try {
+        await call(owner,duel?'share_duel':'mp_stats',duel?{enabled:!data.sharing}:{category,share:!data.sharing});
+        if(root.isConnected)refresh();
+      }catch{line(content,'p','Could not update sharing.');toggle.disabled=false;}
+    });
+  }
+  async function refresh() {
     const root = document.createElement('div');
     host.replaceChildren(root);
     const owner = playerId();
@@ -104,7 +143,8 @@ function installClassicScores(playerId, call) {
     }
     const content = line(root,'div','Loading times…');
     try {
-      if(mode==='duel'){const data=await call(owner,'duel_scores',{});content.replaceChildren();const p=data.personal||{wins:0,played:0,best:null};const best=line(content,'div','');best.className='scoreBest';line(best,'span','Your Duel record');line(best,'strong',p.wins+' wins · '+(p.played-p.wins)+' losses');line(content,'p','Fastest victory: '+(p.best===null?'—':time(p.best)));line(content,'h2','Top 10 Duel players');if(!data.leaders.length)line(content,'p','No shared Duel results yet.');const list=line(content,'ol','');list.className='rankList';data.leaders.forEach((r,i)=>{const item=line(list,'li','');line(item,'span',String(i+1));line(item,'span',r.avatar);line(item,'span',r.nickname);line(item,'strong',r.wins+'W / '+r.played+' · '+Math.round(100*r.wins/r.played)+'%')});button(content,data.sharing?'Leave leaderboard':'Join leaderboard',async()=>{try{await call(owner,'share_duel',{enabled:!data.sharing});if(root.isConnected)refresh()}catch{line(content,'p','Could not update sharing.')}});return}const data = await call(owner,'classic_scores',{});
+      if(mode!=='classic'){await competitive(content,root,owner,mode);return;}
+      const data = await call(owner,'classic_scores',{});
       content.replaceChildren();
       const best = line(content,'div','');
       best.className = 'scoreBest';

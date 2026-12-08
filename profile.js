@@ -44,6 +44,11 @@
     if (!response.ok) {
       const error = Error(response.status === 429 ? 'Too many attempts. Try again later.' :
         'Could not connect to your profile. Please try again.');
+      if(path==='/rest/v1/rpc/mp_hub'){
+        const detail=await response.json().catch(()=>({}));
+        const messages=['Room is full','Friend invitation required','Leave your current Duel first','All players must be present and ready','Room changed','Leave the multiplayer room first'];
+        error.message=messages.includes(detail.message)?detail.message:'Room unavailable. Refresh the lobby and try again.';
+      }
       error.status = response.status;
       throw error;
     }
@@ -189,8 +194,8 @@
     lobbyStatus.textContent = data.guest ? 'Both players connected. Waiting for host to start.' : 'Share the room code with your opponent.';
   }
   async function resultPoll(){if(resultBusy||!room||!launched)return;resultBusy=true;const code=room;const submitted=pendingCells;try{const task=async()=>{const state=await access();return request('/rest/v1/rpc/duel_live','POST',{room_code:code,round_start:roundId,progress:window.duelProgress(),cells:submitted,ready,puzzle:null},state.access)};const before=Date.now();let d=await (navigator.locks?navigator.locks.request(key,task):task());if(room!==code||!launched)return;if(pendingCells===submitted)pendingCells=null;if(d.starts_at!==roundId){beginMatch(d,before,Date.now());return}window.showOpponentProgress(d.opponent_name,d.opponent_progress);if(d.winner!==null&&!resultShown){resultShown=true;window.finishDuel(d)}if(d.both_ready&&d.host){const puzzle=window.prepareDuelPuzzle();const task=async()=>{const state=await access();return request('/rest/v1/rpc/duel_result','POST',{room_code:code,round_start:roundId,puzzle},state.access)};const b=Date.now();d=await (navigator.locks?navigator.locks.request(key,task):task());if(room===code&&launched&&d.starts_at!==roundId)beginMatch(d,b,Date.now())}}catch(e){if(pendingCells)document.querySelector('#status').textContent='Confirming result…';}finally{resultBusy=false}}
-function beginMatch(d,before,after){roundId=Math.floor(Number(d.starts_at));resultShown=false;pendingCells=null;ready=false;launched=true;clearInterval(polling);window.launchDuel(d.blockers,Number(d.starts_at)-Number(d.server_now)+(before+after)/2,saved()?.profile?.nickname);polling=setInterval(resultPoll,500);}
-window.addEventListener('duel-finish',e=>{pendingCells=e.detail;resultPoll()});
+function beginMatch(d,before,after){roundId=Math.floor(Number(d.starts_at));resultShown=false;pendingCells=null;ready=false;launched=true;clearInterval(polling);window.launchDuel(d.blockers,Number(d.starts_at)-Number(d.server_now)+(before+after)/2,saved()?.profile?.nickname);polling=setInterval(()=>{if(!document.hidden)resultPoll()},1500);}
+window.addEventListener('duel-finish',e=>{if(launched){pendingCells=e.detail;resultPoll()}});
 document.querySelector('#duelRematch').onclick=()=>{ready=true;document.querySelector('#duelRematch').disabled=true;document.querySelector('#duelRematch').textContent='Waiting for opponent…';resultPoll()};
 async function roundRpc(puzzle=null){const task=async()=>{const state=await access();return request('/rest/v1/rpc/duel_round','POST',{room_code:room,puzzle},state.access)};const before=Date.now();const data=await (navigator.locks?navigator.locks.request(key,task):task());const after=Date.now();if(data.starts_at&&!launched){beginMatch(data,before,after);}return data;}
   async function lobbyRpc(action, code) {
@@ -212,7 +217,7 @@ async function roundRpc(puzzle=null){const task=async()=>{const state=await acce
     } catch(e){lobbyStatus.textContent=action==='join'?'Unable to join. Check the code, profile and connection.':action==='status'?'Room unavailable or connection interrupted.':'Unable to connect. Check your profile and internet.';}
     finally {lobbyBusy=false;duel.querySelectorAll('button').forEach(b=>b.disabled=false);}
   }
-  document.querySelector('#duelButton').onclick=()=>{
+  const openLegacyDuel = () => {
     if(!saved()?.profile){launcher.click();return;}
     document.querySelector('#homeMenu').hidden=true;duel.hidden=false;
     if(room)lobbyAction('status',room);
@@ -251,5 +256,12 @@ async function roundRpc(puzzle=null){const task=async()=>{const state=await acce
   }
   installFriends(playerId,socialRpc,available,enterFriendLobby,
     () => !!(room || launched || !duel.hidden || !document.querySelector('main').hidden));
+  installMultiplayer(playerId,socialRpc,openLegacyDuel);
+  window.addEventListener('grid-live-duel',() => {
+    if (launched) resultPoll();
+    else if (room && !duel.hidden) lobbyAction('status',room);
+  });
+  installMultiplayerLive(base,apiKey,playerId,() =>
+    navigator.locks ? navigator.locks.request(key,access) : access());
   try { label(); } catch { /* Storage restrictions must never prevent Classic Mode. */ }
 })();
