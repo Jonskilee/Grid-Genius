@@ -51,7 +51,7 @@ jobs:
               (root/'mipmap-anydpi-v26'/name).unlink(missing_ok=True)
           PY
           fi
-          sed -i -E 's/versionCode [0-9]+/versionCode 714/; s/versionName "[^"]+"/versionName "0.6.9"/' android/app/build.gradle
+          sed -i -E 's/versionCode [0-9]+/versionCode 715/; s/versionName "[^"]+"/versionName "0.6.9.1"/' android/app/build.gradle
           npx cap sync android
           cat > android/app/src/main/java/uk/co/chaoscubed/gridgenius/MainActivity.java <<'JAVA'
           package uk.co.chaoscubed.gridgenius;
@@ -137,5 +137,5 @@ jobs:
           echo "Verified Grid Genius signing certificate: $actual"
       - uses: actions/upload-artifact@v4
         with:
-          name: Grid-Genius-v0.6.9-Android
+          name: Grid-Genius-v0.6.9.1-Android
           path: Grid-Genius-v0.6.9.apk
