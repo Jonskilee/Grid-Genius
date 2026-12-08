@@ -109,7 +109,7 @@ function installClassicScores(playerId, call) {
     const record=data.personal||{played:0,wins:0};
     const best=line(content,'div','');best.className='scoreBest';
     line(best,'span','Your '+name+' record');
-    line(best,'strong',record.wins+' wins · '+(record.played-record.wins)+' losses');
+    line(best,'strong',record.wins+(record.wins===1?' win':' wins')+' · '+(record.played-record.wins)+(record.played-record.wins===1?' loss':' losses'));
     const rate=record.played?Math.round(100*record.wins/record.played):0;
     line(content,'p',record.played+' played · '+rate+'% wins');
     if(party)line(content,'p','Best finish · '+(record.best_pos?'#'+record.best_pos:'—'));
