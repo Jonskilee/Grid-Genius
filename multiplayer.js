@@ -86,16 +86,22 @@ function installMultiplayer(playerId,rpc,legacy) {
       me.name+' '+me.wins+' — '+foe.wins+' '+foe.name;
     const info=party?'Party · '+d.members.length+' players':format(d.n)+' · Round '+d.round+(matchPoint?' · Match point':'')+' · '+foe.progress+'/9';
     const strip=$('mpStrip');strip.replaceChildren();
+    function player(parent,p,local=false){
+      const cell=el(parent,'div','');cell.className='mpPlayer';
+      el(cell,'span',p.name);
+      const progress=local?window.duelProgress():p.progress;
+      const bar=el(cell,'div','');bar.className='mpSegments';bar.setAttribute('aria-label',progress+' of 9 pieces');
+      for(let i=0;i<9;i++){const seg=el(bar,'i','');seg.classList.toggle('filled',i<progress);}
+      el(cell,'small',p.place?'#'+p.place:p.dnf?'DNF':progress+'/9');
+    }
     if(party){
       const rivals=el(strip,'div','');rivals.className='mpRivals';
-      for(const m of others){
-        const cell=el(rivals,'span','');el(cell,'b',m.place?'#'+m.place+' ':m.dnf?'DNF ':m.progress+'/9 ');cell.append(m.name);
-      }
+      for(const p of [me,...others])player(rivals,p,p.self);
     }else{
       const row=el(strip,'div','');row.className='mpScoreLine';
-      el(row,'span',me.name+' ');el(row,'b',me.wins+' — '+foe.wins);el(row,'span',' '+foe.name);
+      player(row,me,true);el(row,'b',me.wins+' — '+foe.wins);player(row,foe);
     }
-    el(strip,'small',info);strip.title=line+' · '+info;
+    const details=el(strip,'small',party?info:format(d.n)+' · Round '+d.round+(matchPoint?' · MATCH POINT':''));details.className='mpDetails';strip.title=line+' · '+info;
     if(d.phase==='play' && !me.place && !me.dnf)return;
     if(d.phase==='play' && party){
       window.lockMultiplayerBoard();
